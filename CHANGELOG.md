@@ -21,6 +21,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `[OAuth] LoginTitle`: the name shown on the login page, which anyone can see.
   The default is unchanged.
+- `[Auth] ResourceMetadataUrl` sets the `resource_metadata` URL of the
+  `WWW-Authenticate` challenge explicitly, for metadata published at another
+  address than the one derived from `ResourceUri`. Empty keeps the derived
+  URL.
 - `conformance.bat` / `conformance.ps1` run the MCP conformance suite against
   a build of the server (active suite plus the tasks scenarios), with
   `conformance-baseline.yml` listing the known failures: `logging/setLevel`,
@@ -355,6 +359,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- A request the server rejects because of the request itself is logged as a warning, `Request rejected (<code>): <message>`, instead of as an error: parse error (`-32700`), invalid request (`-32600`), method not found (`-32601`), invalid params (`-32602`), `HeaderMismatch` (`-32020`), `MissingRequiredClientCapability` (`-32021`), `UnsupportedProtocolVersion` (`-32022`) and the legacy resource not found (`-32002`). An internal error (`-32603`) and any other code are still logged as `[ERROR] Error processing request`. `EMCPError.IsClientError` makes that decision.
 - `tests\golden\legacy\tools-list.json` and `tests\golden\modern\tools-list.json`
   list the seven task example tools.
 - The random bytes that sign `requestState` come from `MCPServer.SecureRandom`,
@@ -502,6 +507,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `TLogger.ExternalText` also replaces C1 control characters (NEL included), the line and paragraph separators U+2028 and U+2029, format characters such as the bidi embeddings, overrides and isolates and the zero-width characters, the other Unicode default-ignorable code points (variation selectors, Hangul fillers, tag characters) and an unpaired surrogate. A client could otherwise start a new line in a log viewer that breaks on U+2028, or reorder or hide part of a logged value. The error message of a failed task and of a failed stdio subscription goes through `ExternalText` as well.
 - The signature of a `requestState` is checked before the digest of `params` is computed, so a token that does not verify costs no work on `params`, and the digest sorts the members of an object once instead of looking every name up again, which took time quadratic in the number of members. The digest of a given `params` is the same as before. `TMCPRequestStateSealer.Open` has an overload that takes the digest as a function.
 - A request method that arrives without an `id` (`tools/list`, `tools/call`, `resources/read`, `initialize`, `ping`, ...) is not run. The processor handed every message without an `id` to the manager of its method and dropped what came back, so the `TJSONObject` with the result was never freed. Only a method that starts with `notifications/` runs as a notification; the answer to both is still `202` with an empty body, and an object a notification handler returns is freed.
 - Text taken from a request reaches the log on one line and at most 200 characters long: `TLogger.ExternalText` replaces control characters with a space and ends a value it cut with its original length. It is applied to the method, tool, prompt and completion argument names, the resource URI, the request id, the cancellation reason, the client name and version, the `Origin` and `Host` headers and the error message of a failed request, which used to be logged as they came in, line breaks included. An HTTP request body that is too large or nested too deep is rejected before it is logged instead of after, and `TLogger.DebugJson` parses and redacts a message only when the log level is DEBUG.

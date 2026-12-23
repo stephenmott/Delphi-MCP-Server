@@ -43,6 +43,7 @@ type
     FBearerTokens: string;
     FAuthorizationServers: string;
     FResourceUri: string;
+    FResourceMetadataUrl: string;
     FScopesSupported: string;
     FTasksEnabled: Boolean;
     FMaxRunningTasks: Integer;
@@ -109,6 +110,7 @@ type
     property BearerTokens: string read FBearerTokens write FBearerTokens;
     property AuthorizationServers: string read FAuthorizationServers write FAuthorizationServers;
     property ResourceUri: string read FResourceUri write FResourceUri;
+    property ResourceMetadataUrl: string read FResourceMetadataUrl write FResourceMetadataUrl;
     property ScopesSupported: string read FScopesSupported write FScopesSupported;
     function BearerTokenList: TArray<string>;
     function AuthorizationServerList: TArray<string>;
@@ -227,6 +229,7 @@ begin
   FBearerTokens := '';
   FAuthorizationServers := '';
   FResourceUri := '';
+  FResourceMetadataUrl := '';
   FScopesSupported := '';
   FTasksEnabled := False;
   FMaxRunningTasks := DEFAULT_MAX_RUNNING_TASKS;
@@ -332,6 +335,7 @@ begin
     IniFile.WriteString(SECTION_AUTH, '; OAuth authorization servers published in the protected resource metadata', '');
     IniFile.WriteString(SECTION_AUTH, 'AuthorizationServers', FAuthorizationServers);
     IniFile.WriteString(SECTION_AUTH, 'ResourceUri', FResourceUri);
+    IniFile.WriteString(SECTION_AUTH, 'ResourceMetadataUrl', FResourceMetadataUrl);
     IniFile.WriteString(SECTION_AUTH, 'ScopesSupported', FScopesSupported);
 
     IniFile.WriteString(SECTION_PROTOCOL, '; Protocol options (1 = on, 0 = off)', '');
@@ -407,6 +411,7 @@ begin
     FBearerTokens := IniFile.ReadString(SECTION_AUTH, 'BearerTokens', FBearerTokens);
     FAuthorizationServers := IniFile.ReadString(SECTION_AUTH, 'AuthorizationServers', FAuthorizationServers);
     FResourceUri := IniFile.ReadString(SECTION_AUTH, 'ResourceUri', FResourceUri);
+    FResourceMetadataUrl := IniFile.ReadString(SECTION_AUTH, 'ResourceMetadataUrl', FResourceMetadataUrl);
     FScopesSupported := IniFile.ReadString(SECTION_AUTH, 'ScopesSupported', FScopesSupported);
 
     FLenientModernPing := IniFile.ReadBool(SECTION_PROTOCOL, 'LenientModernPing', FLenientModernPing);
@@ -486,6 +491,7 @@ begin
     IniFile.WriteString(SECTION_AUTH, 'BearerTokens', FBearerTokens);
     IniFile.WriteString(SECTION_AUTH, 'AuthorizationServers', FAuthorizationServers);
     IniFile.WriteString(SECTION_AUTH, 'ResourceUri', FResourceUri);
+    IniFile.WriteString(SECTION_AUTH, 'ResourceMetadataUrl', FResourceMetadataUrl);
     IniFile.WriteString(SECTION_AUTH, 'ScopesSupported', FScopesSupported);
 
     IniFile.WriteBool(SECTION_PROTOCOL, 'LenientModernPing', FLenientModernPing);
