@@ -124,6 +124,9 @@ type
     procedure Sse_HasNoIdLine;
 
     [Test]
+    procedure AllowedClients_LimitsWhoMayConnect;
+
+    [Test]
     procedure Bind_DefaultIsLoopback;
 
     [Test]
@@ -569,6 +572,20 @@ begin
   Assert.IsTrue(Reply.Header('Content-Type').StartsWith('text/event-stream'), Reply.Header('Content-Type'));
   Assert.IsTrue(Reply.Body.StartsWith('event: message'#10'data: '), Reply.Body);
   Assert.IsFalse(Reply.Body.Contains(#10'id:'), Reply.Body);
+end;
+
+procedure THttpTransportTests.AllowedClients_LimitsWhoMayConnect;
+begin
+  Assert.IsTrue(FSettings.IsClientAllowed('192.0.2.7'), 'an empty list allows any address');
+  FSettings.AllowedClients := '192.0.2.1, 2001:db8::5';
+  Assert.IsTrue(FSettings.IsClientAllowed('192.0.2.1'));
+  Assert.IsTrue(FSettings.IsClientAllowed('::ffff:192.0.2.1'), 'IPv4 on a dual-stack socket');
+  Assert.IsTrue(FSettings.IsClientAllowed('2001:DB8::5'));
+  Assert.IsTrue(FSettings.IsClientAllowed('127.0.0.1'), 'this machine is always allowed');
+  Assert.IsTrue(FSettings.IsClientAllowed('::1'));
+  Assert.IsFalse(FSettings.IsClientAllowed('192.0.2.10'), 'not a prefix match');
+  Assert.IsFalse(FSettings.IsClientAllowed('192.0.2.7'));
+  Assert.IsFalse(FSettings.IsClientAllowed(''));
 end;
 
 procedure THttpTransportTests.Bind_DefaultIsLoopback;

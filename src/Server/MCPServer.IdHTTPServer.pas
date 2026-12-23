@@ -60,6 +60,7 @@ type
     procedure AddBinding(const IP: string; IPVersion: TIdIPVersion);
     procedure AddDualStackBindings(const IPv4Address, IPv6Address: string);
     function ClaimEphemeralPort(const IP: string): Word;
+    procedure HandleConnect(Context: TIdContext);
     procedure HandleQuerySSLPort(APort: Word; var VUseSSL: Boolean);
     procedure HandleParseAuthentication(Context: TIdContext; const AuthType, AuthData: string;
       var VUsername, VPassword: string; var VHandled: Boolean);
@@ -181,6 +182,7 @@ begin
   FHTTPServer.KeepAlive := True;
   FHTTPServer.OnCommandGet := HandleHTTPRequest;
   FHTTPServer.OnCommandOther := HandleHTTPRequest;
+  FHTTPServer.OnConnect := HandleConnect;
   FHTTPServer.OnQuerySSLPort := HandleQuerySSLPort;
   FHTTPServer.OnParseAuthentication := HandleParseAuthentication;
   FHTTPServer.OnCreatePostStream := HandleCreatePostStream;
@@ -197,6 +199,17 @@ begin
   FJsonRpcProcessor.Free;
   FOAuthServer.Free;
   inherited;
+end;
+
+// Runs before anything is read. The address is the connection's own, so with a reverse proxy it
+// is the proxy's, and no header can change it.
+procedure TMCPIdHTTPServer.HandleConnect(Context: TIdContext);
+begin
+  var Address := Context.Binding.PeerIP;
+  if not Assigned(FSettings) or FSettings.IsClientAllowed(Address) then
+    Exit;
+  TLogger.Warning('Connection refused from ' + Address + ': not in [Security] AllowedClients');
+  Context.Connection.Disconnect;
 end;
 
 procedure TMCPIdHTTPServer.Start;

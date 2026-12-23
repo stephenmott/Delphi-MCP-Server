@@ -19,6 +19,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `[Security] AllowedClients`: the addresses that may connect, next to the machine
+  itself. Any other connection is closed before anything is read from it. Empty
+  means any, as before.
 - `[OAuth] LoginTitle`: the name shown on the login page, which anyone can see.
   The default is unchanged.
 - `[Auth] ResourceMetadataUrl` sets the `resource_metadata` URL of the

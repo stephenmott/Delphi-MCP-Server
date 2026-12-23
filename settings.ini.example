@@ -43,6 +43,8 @@ AllowedOrigins=
 ; host. Set it when the server is reachable through a public name so that a
 ; rebinding DNS name cannot reach it.
 AllowedHosts=
+; Addresses that may connect, comma-separated, next to this machine itself (empty = any)
+AllowedClients=
 ; Secret that signs the requestState tokens of multi round-trip requests.
 ; Empty = a random key per process: tokens stop verifying after a restart
 ; and on other instances. Set the same value on every instance.
