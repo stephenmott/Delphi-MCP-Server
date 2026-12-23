@@ -209,7 +209,8 @@ begin
   if not Assigned(FSettings) or FSettings.IsClientAllowed(Address) then
     Exit;
   TLogger.Warning('Connection refused from ' + Address + ': not in [Security] AllowedClients');
-  Context.Connection.Disconnect;
+  // False: the default first reads what has already arrived, and Indy would then serve it
+  Context.Connection.Disconnect(False);
 end;
 
 procedure TMCPIdHTTPServer.Start;
@@ -466,6 +467,14 @@ end;
 procedure TMCPIdHTTPServer.HandleHTTPRequest(Context: TIdContext;
   RequestInfo: TIdHTTPRequestInfo; ResponseInfo: TIdHTTPResponseInfo);
 begin
+  // HandleConnect has closed such a connection; nothing it sent may be acted on
+  if Assigned(FSettings) and not FSettings.IsClientAllowed(Context.Binding.PeerIP) then
+  begin
+    ResponseInfo.CloseConnection := True;
+    SendEmpty(ResponseInfo, HTTP_FORBIDDEN);
+    Exit;
+  end;
+
   TServerStatusResource.ConnectionOpened;
   try
     TServerStatusResource.IncrementRequestCount;
