@@ -5,8 +5,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- The built-in OAuth server sends authorization codes only to addresses listed
+  in `[OAuth] AllowedRedirectUris`. The default is Claude's own callback plus
+  `loopback` (localhost on any port, for Claude Code). Before, any address was
+  accepted, so a stranger's link to the real login page could deliver the code
+  to the stranger. A client with another callback must now be added to the list.
+- Wrong passwords on the login form are limited: five per address, then a lock
+  of one minute that doubles up to an hour, and 60 in ten minutes from all
+  addresses together. The password is compared in constant time, and an empty
+  configured password never matches.
+
 ### Added
 
+- `[OAuth] LoginTitle`: the name shown on the login page, which anyone can see.
+  The default is unchanged.
 - `conformance.bat` / `conformance.ps1` run the MCP conformance suite against
   a build of the server (active suite plus the tasks scenarios), with
   `conformance-baseline.yml` listing the known failures: `logging/setLevel`,

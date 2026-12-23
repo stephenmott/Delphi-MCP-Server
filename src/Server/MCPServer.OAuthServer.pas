@@ -25,6 +25,7 @@ uses
   System.SyncObjs,
   System.Generics.Collections,
   IdCustomHTTPServer,
+  MCPServer.OAuthPolicy,
   MCPServer.Settings;
 
 type
@@ -47,6 +48,9 @@ type
     FAuthCodesLock: TCriticalSection;
     FRefreshTokens: TDictionary<string, TRefreshTokenEntry>;
     FRefreshTokensLock: TCriticalSection;
+    FThrottle: TMCPLoginThrottle;
+    function ClientAddress(RequestInfo: TIdHTTPRequestInfo): string;
+    function CheckRedirect(const RedirectURI, Client: string; ResponseInfo: TIdHTTPResponseInfo): Boolean;
     function Base64URLEncode(const Bytes: TBytes): string;
     function Base64URLDecode(const S: string): TBytes;
     function ParseFormParams(const Body: string): TDictionary<string, string>;
@@ -59,6 +63,7 @@ type
     procedure IssueTokens(ResponseInfo: TIdHTTPResponseInfo; const LogMessage: string);
     function GenerateJWT: string;
     function HTMLEncode(const S: string): string;
+    function LoginPage(const ErrorHtml, ClientID, RedirectURI, CodeChallenge, State: string): string;
     function GetParam(Params: TDictionary<string, string>; const Key: string): string;
     procedure SendJsonText(ResponseInfo: TIdHTTPResponseInfo; Status: Integer; const Json: string);
     procedure HandleWellKnownOAuth(RequestInfo: TIdHTTPRequestInfo; ResponseInfo: TIdHTTPResponseInfo);
@@ -110,6 +115,7 @@ const
   HTTP_BAD_REQUEST = 400;
   HTTP_UNAUTHORIZED = 401;
   HTTP_METHOD_NOT_ALLOWED = 405;
+  HTTP_TOO_MANY_REQUESTS = 429;
 
   // Auth code lifetime: 10 minutes
   AUTH_CODE_LIFETIME = 10 / (24 * 60);
@@ -122,16 +128,16 @@ const
 
   REFRESH_TOKENS_FILE = 'refresh_tokens.json';
 
-  // Simple HTML login form - %s slots: error_html, client_id, redirect_uri, code_challenge, state
+  // Simple HTML login form, filled by LoginPage - %s slots: title (three times), error_html, client_id, redirect_uri, code_challenge, state
   AUTH_FORM_HTML =
-    '<!DOCTYPE html><html><head><title>NexusDB MCP &ndash; Authorize</title>' +
+    '<!DOCTYPE html><html><head><title>%s &ndash; Authorize</title>' +
     '<style>body{font-family:sans-serif;max-width:420px;margin:80px auto;padding:20px}' +
     'h2{margin-bottom:6px}p{color:#555;margin-top:0}' +
     'input[type=password]{width:100%%;padding:9px;margin:8px 0 16px;box-sizing:border-box;border:1px solid #ccc;border-radius:4px}' +
     'button{background:#0066cc;color:#fff;border:none;padding:10px 24px;cursor:pointer;border-radius:4px;font-size:14px}' +
     '.err{color:#c00;margin:8px 0}</style></head>' +
-    '<body><h2>NexusDB MCP Authorization</h2>' +
-    '<p>An application is requesting access to your NexusDB MCP server.</p>%s' +
+    '<body><h2>%s Authorization</h2>' +
+    '<p>An application is requesting access to your %s server.</p>%s' +
     '<form method="post" action="/authorize">' +
     '<input type="hidden" name="client_id" value="%s">' +
     '<input type="hidden" name="redirect_uri" value="%s">' +
@@ -152,11 +158,22 @@ begin
   FAuthCodesLock := TCriticalSection.Create;
   FRefreshTokens := TDictionary<string, TRefreshTokenEntry>.Create;
   FRefreshTokensLock := TCriticalSection.Create;
+  FThrottle := TMCPLoginThrottle.Create;
+end;
+
+// The title is all the page says about the server, and anyone can see it.
+function TMCPOAuthServer.LoginPage(const ErrorHtml, ClientID, RedirectURI, CodeChallenge, State: string): string;
+begin
+  const Title = HTMLEncode(FSettings.OAuthLoginTitle);
+  Result := Format(AUTH_FORM_HTML, [Title, Title, Title, ErrorHtml,
+    HTMLEncode(ClientID), HTMLEncode(RedirectURI),
+    HTMLEncode(CodeChallenge), HTMLEncode(State)]);
 end;
 
 destructor TMCPOAuthServer.Destroy;
 begin
   SaveRefreshTokens;
+  FThrottle.Free;
   FRefreshTokens.Free;
   FRefreshTokensLock.Free;
   FAuthCodes.Free;
@@ -229,6 +246,43 @@ begin
   ResponseInfo.ContentType := 'application/json';
   ResponseInfo.ContentText := '{"error":"invalid_token"}';
   TLogger.Warning('Rejected unauthenticated MCP request from: ' + RequestInfo.RemoteIP);
+end;
+
+// The address failed logins are counted against. Behind a reverse proxy every
+// request comes from the proxy, so take the address the proxy saw: the last
+// X-Forwarded-For entry, which is the one it added itself. The header is only
+// believed from a private or loopback peer; anyone else could invent it.
+function TMCPOAuthServer.ClientAddress(RequestInfo: TIdHTTPRequestInfo): string;
+begin
+  Result := RequestInfo.RemoteIP;
+  const Octets = Result.Split(['.']);
+  var FromProxy := Result = '::1';
+  if Length(Octets) = 4 then
+  begin
+    const Second = StrToIntDef(Octets[1], -1);
+    FromProxy := (Octets[0] = '127') or (Octets[0] = '10') or
+      ((Octets[0] = '192') and (Second = 168)) or
+      ((Octets[0] = '172') and (Second >= 16) and (Second <= 31));
+  end;
+  if not FromProxy then
+    Exit;
+  const Forwarded = RequestInfo.RawHeaders.Values['X-Forwarded-For'].Split([',']);
+  if (Length(Forwarded) > 0) and (Trim(Forwarded[High(Forwarded)]) <> '') then
+    Result := Trim(Forwarded[High(Forwarded)]);
+end;
+
+function TMCPOAuthServer.CheckRedirect(const RedirectURI, Client: string;
+  ResponseInfo: TIdHTTPResponseInfo): Boolean;
+begin
+  Result := TMCPRedirectPolicy.IsAllowed(RedirectURI, FSettings.OAuthAllowedRedirectUriList);
+  if Result then
+    Exit;
+  TLogger.Warning(Format('OAuth: REFUSED redirect_uri %s from %s - not in [OAuth] AllowedRedirectUris',
+    [RedirectURI.Substring(0, 200).Replace(#13, ' ').Replace(#10, ' '), Client]));
+  ResponseInfo.ResponseNo := HTTP_BAD_REQUEST;
+  ResponseInfo.ContentType := 'text/plain; charset=utf-8';
+  ResponseInfo.ContentText := 'This application is not allowed to sign in here. ' +
+    'Its return address is not in the server''s list. Do not enter the password for it.';
 end;
 
 // -- Helpers ------------------------------------------------------------------
@@ -569,11 +623,11 @@ begin
       ResponseInfo.ContentText := 'Missing required parameters: redirect_uri and code_challenge';
       Exit;
     end;
+    if not CheckRedirect(RedirectURI, ClientAddress(RequestInfo), ResponseInfo) then
+      Exit;
 
     ResponseInfo.ContentType := 'text/html; charset=utf-8';
-    ResponseInfo.ContentText := Format(AUTH_FORM_HTML, ['',
-      HTMLEncode(ClientID), HTMLEncode(RedirectURI),
-      HTMLEncode(CodeChallenge), HTMLEncode(State)]);
+    ResponseInfo.ContentText := LoginPage('', ClientID, RedirectURI, CodeChallenge, State);
     ResponseInfo.ResponseNo := HTTP_OK;
   end
   else if RequestInfo.CommandType = hcPOST then
@@ -590,20 +644,37 @@ begin
       Params.Free;
     end;
 
+    const Client = ClientAddress(RequestInfo);
+    // The form fields come back from the browser, so check them again here
+    if not CheckRedirect(RedirectURI, Client, ResponseInfo) then
+      Exit;
+
+    const Wait = FThrottle.SecondsToWait(Client, Now);
+    if Wait > 0 then
+    begin
+      ResponseInfo.ResponseNo := HTTP_TOO_MANY_REQUESTS;
+      ResponseInfo.ResponseText := 'Too Many Requests';
+      ResponseInfo.CustomHeaders.Values['Retry-After'] := IntToStr(Wait);
+      ResponseInfo.ContentType := 'text/plain; charset=utf-8';
+      ResponseInfo.ContentText := Format('Too many wrong passwords. Try again in %d seconds.', [Wait]);
+      TLogger.Warning(Format('OAuth: login from %s refused for another %d s', [Client, Wait]));
+      Exit;
+    end;
+
     TLogger.Info(Format('OAuth: password check - received %d chars, stored %d chars, body %d chars',
       [Length(Password), Length(FSettings.OAuthPassword), Length(Body)]));
 
-    if Password <> FSettings.OAuthPassword then
+    if (FSettings.OAuthPassword = '') or not SecretsMatch(Password, FSettings.OAuthPassword) then
     begin
+      FThrottle.Failed(Client, Now);
       ResponseInfo.ContentType := 'text/html; charset=utf-8';
-      ResponseInfo.ContentText := Format(AUTH_FORM_HTML,
-        ['<p class="err">Incorrect password. Please try again.</p>',
-         HTMLEncode(ClientID), HTMLEncode(RedirectURI),
-         HTMLEncode(CodeChallenge), HTMLEncode(State)]);
+      ResponseInfo.ContentText := LoginPage('<p class="err">Incorrect password. Please try again.</p>',
+        ClientID, RedirectURI, CodeChallenge, State);
       ResponseInfo.ResponseNo := HTTP_OK;
-      TLogger.Warning('Failed OAuth login attempt from: ' + RequestInfo.RemoteIP);
+      TLogger.Warning('Failed OAuth login attempt from: ' + Client);
       Exit;
     end;
+    FThrottle.Succeeded(Client);
 
     const AuthCode = GenerateAuthCode;
     Entry.CodeChallenge := CodeChallenge;

@@ -66,6 +66,22 @@ ResourceUri=
 ; Scopes clients may ask for, comma-separated, published in the metadata
 ScopesSupported=
 
+[OAuth]
+; Built-in OAuth 2.0 login for remote clients such as Claude (1 = on, 0 = off)
+Enabled=0
+; Typed on the login page
+Password=
+; Signs the tokens: long, random and different for every server
+TokenSecret=
+; Seconds an access token and a refresh token last
+TokenExpiry=3600
+RefreshTokenExpiry=2592000
+; Addresses a login code may be sent to, comma-separated; "loopback" is
+; localhost on any port (Claude Code)
+AllowedRedirectUris=https://claude.ai/api/mcp/auth_callback,loopback
+; Name shown on the login page, which anyone can see
+LoginTitle=NexusDB MCP
+
 [Protocol]
 ; Boolean values: use 1 (true) or 0 (false)
 ; Answer ping for MCP 2026-07-28 requests although that revision removed it

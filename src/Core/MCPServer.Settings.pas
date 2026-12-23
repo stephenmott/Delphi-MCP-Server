@@ -54,6 +54,8 @@ type
     FOAuthTokenSecret: string;
     FOAuthTokenExpiry: Integer;
     FOAuthRefreshTokenExpiry: Integer;
+    FOAuthAllowedRedirectUris: string;
+    FOAuthLoginTitle: string;
     function GetProtocol: string;
     function SplitList(const Value: string): TArray<string>;
     function GetAllowedOrigins: string;
@@ -122,6 +124,10 @@ type
     property OAuthTokenSecret: string read FOAuthTokenSecret write FOAuthTokenSecret;
     property OAuthTokenExpiry: Integer read FOAuthTokenExpiry write FOAuthTokenExpiry;
     property OAuthRefreshTokenExpiry: Integer read FOAuthRefreshTokenExpiry write FOAuthRefreshTokenExpiry;
+    /// <summary>Comma-separated addresses an authorization code may be sent to; 'loopback' = localhost on any port.</summary>
+    property OAuthAllowedRedirectUris: string read FOAuthAllowedRedirectUris write FOAuthAllowedRedirectUris;
+    property OAuthLoginTitle: string read FOAuthLoginTitle write FOAuthLoginTitle;
+    function OAuthAllowedRedirectUriList: TArray<string>;
 
     const DEFAULT_MAX_REQUEST_BODY_BYTES = 4 * 1024 * 1024;
     const DEFAULT_MAX_JSON_DEPTH = 64;
@@ -135,6 +141,7 @@ type
 implementation
 
 uses
+  MCPServer.OAuthPolicy,
   MCPServer.Logger;
 
 const
@@ -230,6 +237,8 @@ begin
   FOAuthTokenSecret := '';
   FOAuthTokenExpiry := 3600;
   FOAuthRefreshTokenExpiry := 2592000; // 30 days
+  FOAuthAllowedRedirectUris := TMCPRedirectPolicy.DEFAULT_ALLOWED;
+  FOAuthLoginTitle := 'NexusDB MCP';
 end;
 
 function TMCPSettings.SplitList(const Value: string): TArray<string>;
@@ -240,6 +249,11 @@ begin
     if Item.Trim <> '' then
       Result := Result + [Item.Trim];
   end;
+end;
+
+function TMCPSettings.OAuthAllowedRedirectUriList: TArray<string>;
+begin
+  Result := SplitList(FOAuthAllowedRedirectUris);
 end;
 
 function TMCPSettings.AllowedHostList: TArray<string>;
@@ -341,6 +355,8 @@ begin
     IniFile.WriteInteger(SECTION_OAUTH, 'TokenExpiry', FOAuthTokenExpiry);
     IniFile.WriteString(SECTION_OAUTH, '; Refresh token lifetime in seconds (default 2592000 = 30 days)', '');
     IniFile.WriteInteger(SECTION_OAUTH, 'RefreshTokenExpiry', FOAuthRefreshTokenExpiry);
+    IniFile.WriteString(SECTION_OAUTH, 'AllowedRedirectUris', FOAuthAllowedRedirectUris);
+    IniFile.WriteString(SECTION_OAUTH, 'LoginTitle', FOAuthLoginTitle);
 
     IniFile.WriteString(SECTION_CORS, '; Cross-Origin Resource Sharing configuration', '');
     IniFile.WriteBool(SECTION_CORS, 'Enabled', FCorsEnabled);
@@ -407,6 +423,8 @@ begin
     FOAuthTokenSecret := IniFile.ReadString(SECTION_OAUTH, 'TokenSecret', FOAuthTokenSecret);
     FOAuthTokenExpiry := IniFile.ReadInteger(SECTION_OAUTH, 'TokenExpiry', FOAuthTokenExpiry);
     FOAuthRefreshTokenExpiry := IniFile.ReadInteger(SECTION_OAUTH, 'RefreshTokenExpiry', FOAuthRefreshTokenExpiry);
+    FOAuthAllowedRedirectUris := IniFile.ReadString(SECTION_OAUTH, 'AllowedRedirectUris', FOAuthAllowedRedirectUris);
+    FOAuthLoginTitle := IniFile.ReadString(SECTION_OAUTH, 'LoginTitle', FOAuthLoginTitle);
 
     FCorsEnabled := IniFile.ReadBool(SECTION_CORS, 'Enabled', FCorsEnabled);
     FCorsAllowedOrigins := IniFile.ReadString(SECTION_CORS, 'AllowedOrigins', FCorsAllowedOrigins);
@@ -492,6 +510,8 @@ begin
     IniFile.WriteString(SECTION_OAUTH, 'TokenSecret', FOAuthTokenSecret);
     IniFile.WriteInteger(SECTION_OAUTH, 'TokenExpiry', FOAuthTokenExpiry);
     IniFile.WriteInteger(SECTION_OAUTH, 'RefreshTokenExpiry', FOAuthRefreshTokenExpiry);
+    IniFile.WriteString(SECTION_OAUTH, 'AllowedRedirectUris', FOAuthAllowedRedirectUris);
+    IniFile.WriteString(SECTION_OAUTH, 'LoginTitle', FOAuthLoginTitle);
   finally
     IniFile.Free;
   end;
